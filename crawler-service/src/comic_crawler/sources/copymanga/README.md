@@ -1,4 +1,4 @@
-# copymanga —— 拷貝漫畫（copy4000.com）
+# copymanga —— 拷貝漫畫（copy5000.com）
 
 公开 JSON API 站点，匿名可读（无需登录 / Cookie / 签名）。**学习用途受控源**：默认低频
 （`crawl_interval_seconds=3600`）+ 受限样本（列表单次只扫 `MAX_PAGE=1` 页 = 20 部）。
@@ -13,7 +13,7 @@
 | 分组章节 | `GET /api/v3/comic/{path_word}/group/{group}/chapters` | `limit`、`offset` | 同上 |
 | 章节内页 | `GET /api/v3/comic/{path_word}/chapter2/{uuid}` | `platform=1` | `results.chapter.contents[].url` |
 
-- **站点** `https://copy4000.com`（作品页 `/comic/{path_word}`）；**API** `https://api.copy4000.com`（**与站点不同域**）。
+- **站点** `https://copy5000.com`（作品页 `/comic/{path_word}`）；**API** `https://api.copy5000.com`（**与站点不同域**）。
 - `ordering`：`-datetime_updated`（默认）/ `datetime_updated` / `-popular`；`theme=<path_word>` 只取某题材（如 `gedou`）。
 - **分页与 limit**：列表/搜索用 `limit` + `offset`，`total` 给总数；分组章节 `limit=500` 可用、`limit=1000`
   **直接返回空** —— 适配器按 500 一页累加（`CHAPTER_PAGE_SIZE`），并有 `MAX_CHAPTERS=3000` 硬上限防异常数据拖死一次详情抓取。
@@ -24,7 +24,7 @@
 |---|---|---|
 | `User-Agent` | 桌面 Chrome UA | **必须**，缺失会被拒 |
 | `Accept` | `application/json, text/plain, */*` | |
-| `Referer` / `Origin` | `https://copy4000.com/` | |
+| `Referer` / `Origin` | `https://copy5000.com/` | |
 | `version` | `2024.06.20` | 前端自报版本；带上可避免落到旧版响应 |
 | `platform` / `region` | `1` / `1` | |
 | `Accept-Language` | `zh-Hans` | **只改界面文案**，作品名仍为繁体（见「已知坑」） |
@@ -89,7 +89,7 @@
    `restricted` 只认 `is_lock`，故**不**按 `restrict` 过滤 —— 站点含 R18 分区，要不要按分级过滤是产品
    决策，需要时在 `fetch_comic_detail` 加一条判据（建议先讨论，别默默改语义）。
 6. **站点没有数字 ID**：作品标识就是 `path_word`（形如 `dianjuren`、`19du`、全大写的
-   `HUANGNVZIYIZHANFANGDEKUANGHUA`）。`parse_comic_ref` 只认 `copy4000.com` 链接与裸 `path_word`，其它域名一律拒绝。
+   `HUANGNVZIYIZHANFANGDEKUANGHUA`）。`parse_comic_ref` 只认 `copy5000.com` 链接与裸 `path_word`，其它域名一律拒绝。
 7. **`details` 里的 `is_login` / `is_vip` / `is_banned` 不能当"不可读"** —— 与其它源同口径，真正读不读
    得了由 `scheduling/ondemand._probe_readable` 实测一章决定。
 

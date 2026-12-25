@@ -1,6 +1,6 @@
-"""拷貝漫畫（copy4000.com）适配器。
+"""拷貝漫畫（copy5000.com）适配器。
 
-目标站：https://copy4000.com   API：https://api.copy4000.com/api/v3/*
+目标站：https://copy5000.com   API：https://api.copy5000.com/api/v3/*
 逆向结论（2026-09-16 实测确认）：
 - **前后端分离**：网页是 SSR + 内联 JSON，但内容全部来自公开 JSON API，**匿名即可读**，
   无登录、无 Cookie、无签名、无付费门禁（付费作品由 `is_lock` 标出）。
@@ -68,8 +68,8 @@ from comic_core.status import STATUS_FINISHED, STATUS_ONGOING
 from ..base import CrawlerAdapter
 from ..registry import register
 
-SITE = "https://copy4000.com"
-API = "https://api.copy4000.com"
+SITE = "https://copy5000.com"
+API = "https://api.copy5000.com"
 API_LIST = "/api/v3/comics"
 API_SEARCH = "/api/v3/search/comic"
 API_DETAIL = "/api/v3/comic2/{path_word}"
@@ -90,7 +90,7 @@ MAX_CHAPTERS = 3000
 PREFERRED_GROUPS = ("default",)
 
 # 作品链接 / 纯 ID 解析：只认本栈域名，避免把别的源站链接误解析成这里
-REF_HOSTS = ("copy4000.com", "www.copy4000.com")
+REF_HOSTS = ("copy5000.com", "www.copy5000.com")
 
 _DATE_RE = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 
@@ -132,7 +132,7 @@ API_VERSION = "2024.06.20"
 
 @register("copymanga")
 class CopymangaAdapter(CrawlerAdapter):
-    """拷贝漫画（copy4000.com）适配器。
+    """拷贝漫画（copy5000.com）适配器。
 
     列表语义 = 「最近更新」（`/api/v3/comics?ordering=-datetime_updated`），
     按源站更新时间倒序；增量模式按时间窗口边界翻页（防遗漏批量更新），
@@ -267,7 +267,7 @@ class CopymangaAdapter(CrawlerAdapter):
     def parse_comic_ref(self, ref: str) -> str | None:
         """从作品页链接或作品 path_word 里取出 source_comic_id。
 
-        接受：``https://copy4000.com/comic/{path_word}``、纯 path_word（如 ``dianjuren``）。
+        接受：``https://copy5000.com/comic/{path_word}``、纯 path_word（如 ``dianjuren``）。
         **带域名但不是本站的链接直接拒绝**（避免把别的源站链接误解析成本站作品）。
         """
         s = (ref or "").strip()

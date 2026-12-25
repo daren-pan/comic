@@ -193,7 +193,7 @@ class TestCopymangaAdapter(unittest.TestCase):
             b.cover_url,
             "https://sd.mangafunb.fun/d/dianjuren/cover/1689304034.jpg.328x422.jpg",
         )
-        self.assertEqual(b.detail_url, "https://copy4000.com/comic/dianjuren")
+        self.assertEqual(b.detail_url, "https://copy5000.com/comic/dianjuren")
         self.assertEqual(b.status, "连载中")  # 列表不给状态，默认规范值（详情覆盖）
         self.assertEqual(b.tags, [])        # 列表 theme 实测恒为空
         self.assertEqual(b.source_updated_at, datetime(2026, 9, 16))
@@ -493,15 +493,15 @@ class TestCopymangaAdapter(unittest.TestCase):
 
     def test_parse_comic_ref(self):
         f = self.ad.parse_comic_ref
-        self.assertEqual(f("https://copy4000.com/comic/dianjuren"), "dianjuren")
-        self.assertEqual(f("https://copy4000.com/comic/dianjuren?foo=1"), "dianjuren")
+        self.assertEqual(f("https://copy5000.com/comic/dianjuren"), "dianjuren")
+        self.assertEqual(f("https://copy5000.com/comic/dianjuren?foo=1"), "dianjuren")
         self.assertEqual(f("dianjuren"), "dianjuren")
         self.assertEqual(f("19du"), "19du")
         self.assertEqual(f("HUANGNVZIYIZHANFANGDEKUANGHUA"), "HUANGNVZIYIZHANFANGDEKUANGHUA")
         # 外站链接 / 首页 / 作者页 / 空 / 过短 一律 None
         self.assertIsNone(f("https://mangadex.org/title/abc"))
-        self.assertIsNone(f("https://copy4000.com/"))
-        self.assertIsNone(f("https://copy4000.com/author/x/comics"))
+        self.assertIsNone(f("https://copy5000.com/"))
+        self.assertIsNone(f("https://copy5000.com/author/x/comics"))
         self.assertIsNone(f(""))
         self.assertIsNone(f("a"))
         self.assertIsNone(f("有 空格 的字符串"))
