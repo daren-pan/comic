@@ -19,11 +19,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import config, deploy_client, messages, worker
+from . import config, deploy_client, messages, voice, worker
 from .store import TaskStore
 
 RE_TASK_ID = re.compile(r"^([0-9A-Fa-f]{8})\b\s*(.*)$", re.DOTALL)
-USAGE = messages.render("help")
+USAGE = messages.render("help")  # 仅作文本常量；实际回复时由 voice.say("help") 现写
 
 _STATUS_TEXT = {
     "queued": "排队中",
@@ -60,9 +60,9 @@ def handle(store: TaskStore, text: str) -> dict[str, Any]:
     """入口：返回 {reply, task_id?, status?}。"""
     text = (text or "").strip()
     if not text:
-        return {"reply": USAGE}
+        return {"reply": voice.say("help")}
     if text.strip("？?。.!！ ") in ("帮助", "help"):
-        return {"reply": messages.render("help")}
+        return {"reply": voice.say("help")}
 
     verb, rest = _split_verb(text)
     if verb == "status":
@@ -137,7 +137,7 @@ def _submit(store: TaskStore, text: str) -> dict[str, Any]:
     mode = _detect_mode(text)
     task = store.create("code", text, [], mode=mode)
     worker.submit(task["id"])
-    reply = messages.render("accepted", task_id=task["id"], mode=mode, text=text)
+    reply = voice.say("accepted", task_id=task["id"], mode=mode, text=text)
     return {"reply": reply, "task_id": task["id"], "status": "queued"}
 
 
@@ -146,17 +146,17 @@ def _status(store: TaskStore, rest: str) -> dict[str, Any]:
     if not task_id:
         recent = store.list(1)
         if not recent:
-            return {"reply": messages.render("no_tasks")}
+            return {"reply": voice.say("no_tasks")}
         task_id = recent[0]["id"]
 
     task = store.get(task_id)
     if not task:
-        return {"reply": messages.render("not_found", task_id=task_id)}
+        return {"reply": voice.say("not_found", task_id=task_id)}
 
     deploy_line = _deploy_line(store, task_id, task)
     task = store.get(task_id) or task  # _deploy_line 可能刷新了发布状态
     return {
-        "reply": messages.status(task, deploy_line),
+        "reply": voice.say_status(task, deploy_line),
         "task_id": task_id,
         "status": task.get("status"),
     }
@@ -208,7 +208,7 @@ def _apply(store: TaskStore, rest: str) -> dict[str, Any]:
         rest = rest[: m.start()].strip()
     task_id, message = _pick(store, rest)
     if not task_id:
-        return {"reply": messages.render("no_pending")}
+        return {"reply": voice.say("no_pending")}
     if not message:
         task = store.get(task_id) or {}
         message = _default_message(task_id, task.get("files") or [])
@@ -217,21 +217,21 @@ def _apply(store: TaskStore, rest: str) -> dict[str, Any]:
         task = worker.apply_task(store, task_id, message, deploy=deploy or None, announce=False)
     except Exception as exc:  # BridgeError 等
         return {
-            "reply": messages.render(
+            "reply": voice.say(
                 "failed", task_id=task_id, error=f"提交失败：{exc}",
                 hint=f"主人别担心，改动仍在待审；回复「进度 {task_id}」查看后重试",
             ),
             "task_id": task_id,
         }
     if task.get("push_ok", 1):
-        reply = messages.render(
+        reply = voice.say(
             "applied", task_id=task_id, commit=task.get("commit_hash") or "-", message=message,
             deploy=deploy, deploy_state=task.get("deploy_status") or "",
             deploy_job=task.get("deploy_job_id") or "", deploy_log=task.get("deploy_log") or "",
         )
     else:
         # 提交成功但推送失败：不能回「已推送」；明确给补推步骤，发布也不会发起（deploy_status=skipped）
-        reply = messages.render(
+        reply = voice.say(
             "unpushed", task_id=task_id, commit=task.get("commit_hash") or "-", message=message,
             push_msg=task.get("push_error") or task.get("error") or "", deploy=deploy,
         )
@@ -248,14 +248,14 @@ def _deploy(store: TaskStore, rest: str) -> dict[str, Any]:
     parts = (rest or "").strip().lower().split()
     target = parts[0] if parts else ""
     if target not in deploy_client.TARGETS:
-        return {"reply": messages.render("usage_deploy", targets=deploy_client.TARGETS)}
+        return {"reply": voice.say("usage_deploy", targets=deploy_client.TARGETS)}
     task = store.create("deploy", f"发布 {target}", [], mode="deploy")
     store.update(task["id"], status="deploying")
     try:
         task = worker.start_deploy(store, task["id"], target, announce=False)
     except Exception as exc:
         return {
-            "reply": messages.render(
+            "reply": voice.say(
                 "failed", task_id=task["id"], error=f"发布启动失败：{exc}",
                 hint=f"主人确认 deploy-helper 正常后回复「发布 {target}」重试",
             ),
@@ -263,11 +263,11 @@ def _deploy(store: TaskStore, rest: str) -> dict[str, Any]:
         }
     ds = task.get("deploy_status") or ""
     if ds == "running":
-        msg = messages.render("deploy_running", task_id=task["id"], target=target, job=task.get("deploy_job_id") or "")
+        msg = voice.say("deploy_running", task_id=task["id"], target=target, job=task.get("deploy_job_id") or "")
     elif ds == "busy":
-        msg = messages.render("deploy_busy", task_id=task["id"], target=target, job=task.get("deploy_job_id") or "")
+        msg = voice.say("deploy_busy", task_id=task["id"], target=target, job=task.get("deploy_job_id") or "")
     else:
-        msg = messages.render(
+        msg = voice.say(
             "deploy_start_failed", task_id=task["id"], target=target,
             error=task.get("deploy_log") or "未知原因",
         )
@@ -310,15 +310,15 @@ def _default_message(task_id: str, files: list[str]) -> str:
 def _discard(store: TaskStore, rest: str) -> dict[str, Any]:
     task_id, _ = _pick(store, rest)
     if not task_id:
-        return {"reply": messages.render("no_pending")}
+        return {"reply": voice.say("no_pending")}
     try:
         worker.discard_task(store, task_id)
     except Exception as exc:
         return {
-            "reply": messages.render(
+            "reply": voice.say(
                 "failed", task_id=task_id, error=f"丢弃失败：{exc}",
                 hint="主人别担心，待确认改动不受影响；稍后重发「丢弃」或发「进度」查看",
             ),
             "task_id": task_id,
         }
-    return {"reply": messages.render("discarded", task_id=task_id), "task_id": task_id, "status": "discarded"}
+    return {"reply": voice.say("discarded", task_id=task_id), "task_id": task_id, "status": "discarded"}

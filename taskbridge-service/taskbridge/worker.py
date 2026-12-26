@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import agent, config, deploy_client, messages, notify, persona, workspace
+from . import agent, config, deploy_client, notify, persona, voice, workspace
 from .store import TaskStore
 
 _QUEUE: "queue.Queue[str]" = queue.Queue()
@@ -123,7 +123,7 @@ def _run_one(store: TaskStore, task_id: str) -> None:
                 diff_text="",
                 error="",
             )
-            notify.push_text(messages.render("answered", task_id=task_id, answer=answer))
+            notify.push_text(voice.say("answered", task_id=task_id, answer=answer))
             return
         store.update(
             task_id,
@@ -139,15 +139,15 @@ def _run_one(store: TaskStore, task_id: str) -> None:
     except workspace.BridgeError as exc:
         _cleanup_failed(branch, original, baseline)
         store.update(task_id, status="failed", error=str(exc))
-        notify.push_text(messages.render("failed", task_id=task_id, error=str(exc)))
+        notify.push_text(voice.say("failed", task_id=task_id, error=str(exc)))
     except agent.AgentError as exc:
         _cleanup_failed(branch, original, baseline)
         store.update(task_id, status="failed", error=str(exc))
-        notify.push_text(messages.render("failed", task_id=task_id, error=str(exc)))
+        notify.push_text(voice.say("failed", task_id=task_id, error=str(exc)))
     except Exception as exc:  # noqa: BLE001 —— 任何意外都要落成 failed，不能卡在 running
         _cleanup_failed(branch, original, baseline)
         store.update(task_id, status="failed", error=f"{type(exc).__name__}: {exc}")
-        notify.push_text(messages.render("failed", task_id=task_id, error=f"{type(exc).__name__}: {exc}"))
+        notify.push_text(voice.say("failed", task_id=task_id, error=f"{type(exc).__name__}: {exc}"))
 
 
 def _notify_review(store: TaskStore, task_id: str) -> None:
@@ -155,7 +155,7 @@ def _notify_review(store: TaskStore, task_id: str) -> None:
     task = store.get(task_id)
     if not task:
         return
-    notify.push_text(messages.render(
+    notify.push_text(voice.say(
         "review", task_id=task_id, files=task.get("files") or [],
         diff_stat=task.get("diff_stat") or "", answer=task.get("answer") or "",
     ))
@@ -207,11 +207,11 @@ def _run_ask(store: TaskStore, task: dict) -> None:
         Path(workspace.config.REPO_ROOT / _INTERNAL).unlink(missing_ok=True)
 
         store.update(task_id, status="answered", answer=answer, files=[], error="")
-        notify.push_text(messages.render("answered", task_id=task_id, answer=answer))
+        notify.push_text(voice.say("answered", task_id=task_id, answer=answer))
     except Exception as exc:  # noqa: BLE001
         workspace.abort_branch([], original)
         store.update(task_id, status="failed", error=f"{type(exc).__name__}: {exc}")
-        notify.push_text(messages.render(
+        notify.push_text(voice.say(
             "failed", task_id=task_id, error=f"{type(exc).__name__}: {exc}",
             hint="主人重新提问即可；回复「进度 " + task_id + "」看日志",
         ))
@@ -278,13 +278,13 @@ def apply_task(store: TaskStore, task_id: str, commit_message: str, deploy: str 
     # announce=False：由同步命令（/command 的 reply）当回执，不再额外推 QQ，避免同一动作两条消息
     if announce:
         if pushed:
-            notify.push_text(messages.render(
+            notify.push_text(voice.say(
                 "applied", task_id=task_id, commit=commit, message=commit_message,
                 deploy=target, deploy_state=task.get("deploy_status") or "",
                 deploy_job=task.get("deploy_job_id") or "", deploy_log=task.get("deploy_log") or "",
             ))
         else:
-            notify.push_text(messages.render(
+            notify.push_text(voice.say(
                 "unpushed", task_id=task_id, commit=commit, message=commit_message,
                 push_msg=push_msg, deploy=target,
             ))
@@ -318,16 +318,16 @@ def start_deploy(store: TaskStore, task_id: str, target: str, announce: bool = T
     try:
         r = deploy_client.release(target)
     except deploy_client.DeployBusy as exc:
-        return _mark("busy", str(exc), messages.render(
+        return _mark("busy", str(exc), voice.say(
             "deploy_busy", task_id=task_id, target=target, job=exc.job_id))
     except deploy_client.DeployError as exc:
-        return _mark("failed", str(exc), messages.render(
+        return _mark("failed", str(exc), voice.say(
             "deploy_start_failed", task_id=task_id, target=target, error=str(exc)))
 
     job_id = str(r.get("job_id", ""))
     store.update(task_id, deploy_target=target, deploy_status="running", deploy_job_id=job_id, deploy_log="")
     if announce:
-        notify.push_text(messages.render("deploy_running", task_id=task_id, target=target, job=job_id))
+        notify.push_text(voice.say("deploy_running", task_id=task_id, target=target, job=job_id))
     threading.Thread(target=_watch_deploy, args=(store, task_id, job_id, target), daemon=True).start()
     return store.get(task_id) or {}
 
@@ -357,15 +357,15 @@ def _watch_deploy(store: TaskStore, task_id: str, job_id: str, target: str) -> N
             duration = None
         if st == "succeeded":
             note = str(info.get("note") or "").strip()
-            notify.push_text(messages.render(
+            notify.push_text(voice.say(
                 "deploy_ok", task_id=task_id, target=target, job=job_id, duration=duration, note=note))
         else:
-            notify.push_text(messages.render(
+            notify.push_text(voice.say(
                 "deploy_fail", task_id=task_id, target=target, job=job_id,
                 exit_code=info.get("exit_code"), tail=tail,
             ))
         return
-    notify.push_text(messages.render("deploy_timeout", task_id=task_id, target=target, job=job_id))
+    notify.push_text(voice.say("deploy_timeout", task_id=task_id, target=target, job=job_id))
 
 
 def discard_task(store: TaskStore, task_id: str) -> dict:

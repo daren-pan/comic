@@ -62,3 +62,7 @@ TaskBridge 侧：`deploy_client.py` 客户端 + `worker.start_deploy/_watch_depl
 `persona.py` 的 `STYLE_HINT` 追加到 opencode 的每个任务提示词（改代码和只读问答都带），让 answer / 待审「说明」用「小D」口吻：自称小D、称用户「主人」、古灵精怪可轻微卖萌（一段最多一个「～」或颜文字），先说正事。`ASK_PREFIX`（只读约束）、`ENV_HINT`（容器内怎么查状态）、`messages.py` 的标签头/改动清单/「下一步」命令保持不变；命令、代码、diff、提交信息不得带语气词。`TB_PERSONA=off` 可一键关闭 TaskBridge 侧人设。Dify 侧（工作流 v20）：`LLM` / `LLM 3` 的 system prompt 与小D一致；原静态「确认分类」answer 节点改为「小D接待」LLM →「小D回复整理」Code（强制附完整 1/2/3 菜单）→ Answer；输入标准化支持呼叫（小D/在吗/小D你好）与「小D <请求>」剥称呼，任务/运维类请求直接进任务线，纯寒暄/菜单走接待。人设节点不影响意图分类与路由判断。
 ## 固定模板也要小D口吻（人设 + 固定骨架）
 2026-12-26 晚起 `messages.py` 的**全部** render/status 文案都带小D口吻：同步回执（帮助、已受理、已提交/未推送、已丢弃、进度、发布用法/进行中/未开始/发起失败、没有待确认任务…）与异步推送（待审、查询结果、失败、发布成功/失败/超时）正文加「主人～小D…」式引导，`下一步：` 带小D建议但**命令原文、标签头 `【类型·状态】#ID`、字段（commit、job、改动量、退出码、日志原文）、下一步命令不带 #** 全部保留。opencode 生成的 answer / 说明仍由 `persona.STYLE_HINT` 带人设。单测 `test_messages.py` 新增：每条至少含「小D」或「主人」、固定字段仍在、命令仍可被 `_split_verb` 解析、总长 ≤800。
+## 真正开口的是 opencode：TaskBridge 的「小D语气层」(voice.py)
+固定小D文案只是骨架与兜底；实际每条对外消息（同步回执 + 异步推送 + 发布结果）都会把 `messages.py` 渲染出的标准模板交给 `voice.say()/say_status()`：
+`agent.run_voice()` 在独立 scratch 目录跑 `opencode run --pure --dir <空目录> -m <模型>`（**不带 --auto、不加载插件**，独立 `VOICE_ROOT`/XDG，与任务 opencode 隔离），让它以小D口吻重写标准通知；默认 `TB_VOICE=opencode`，`TB_VOICE_TIMEOUT=25s`，`TB_VOICE=off` 可切回固定文案。
+重写后由 `voice._valid()` 硬校验：首行标签/任务号/commit/job/耗时/退出码原样、所有「」里的命令与参数一个不少、文件路径齐全、提交信息/需求/改动/日志尾部原文保留、最后一行以「下一步：」开头、整条 ≤ `PUSH_MAX_CHARS`。任何一项不过、超时或 opencode 异常 → 自动退回标准模板（`[voice]` 日志可见），所以事实/命令永远不丢。实测单次重写约 5~6 秒（容器内）；同步命令会慢几秒，异步推送由后台线程承担。

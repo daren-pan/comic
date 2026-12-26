@@ -123,6 +123,14 @@ PUSH_TIMEOUT = int(os.environ.get("TB_PUSH_TIMEOUT", "10"))
 # ---- 小D 人设（只影响 opencode 写给用户看的文字，不动逻辑）----
 #: TB_PERSONA=off / 0 / false 可关闭；默认开启
 PERSONA_ENABLED = os.environ.get("TB_PERSONA", "on").strip().lower() not in ("off", "0", "false", "no")
+
+# ---- 小D 语气层（把标准模板交给 opencode CLI 重写成小D口吻；失败退回模板）----
+#: opencode = 每条 TaskBridge 消息都让 opencode 重写；off = 直接用 messages.py 的固定小D文案
+VOICE_MODE = os.environ.get("TB_VOICE", "opencode").strip().lower()
+#: 单条语音重写最长等待（秒）
+VOICE_TIMEOUT = float(os.environ.get("TB_VOICE_TIMEOUT", "25"))
+#: voice 专用 scratch / XDG 目录（与任务 opencode 分开，避免相互影响）
+VOICE_ROOT = Path(os.environ.get("TB_VOICE_ROOT", str(XDG_ROOT / "voice")))
 # ---- 宿主机发布助手（deploy-helper）----
 #: helper 地址：容器经 host-gateway 访问宿主机上的 8899 端口
 DEPLOY_URL = os.environ.get("TB_DEPLOY_URL", "http://host.docker.internal:8899")

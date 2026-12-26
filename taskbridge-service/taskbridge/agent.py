@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
+import uuid
 from pathlib import Path
 
 from . import config
@@ -130,3 +132,59 @@ def run_task(worktree: Path, prompt: str, task_id: str) -> tuple[str, int, str]:
 
     tail = "\n".join(((proc.stdout or "") + (proc.stderr or "")).splitlines()[-60:])
     return tail, proc.returncode, (proc.stdout or "")
+
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+
+def _clean_voice_stdout(raw: str) -> str:
+    """opencode run --pure 的 stdout 就是回复正文；清掉 ANSI、空行与可能的代码围栏。"""
+    text = _ANSI_RE.sub("", raw or "").replace("\r\n", "\n").replace("\r", "\n")
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    if lines and lines[0].strip().startswith("```"):
+        lines = lines[1:]
+    if lines and lines[-1].strip() == "```":
+        lines = lines[:-1]
+    return "\n".join(lines).strip()
+
+
+def run_voice(prompt: str, timeout: float = 25) -> str:
+    """小D语气层：用 opencode CLI 做一次「只说话、不动手」的改写。
+
+    与编码任务隔离：空 scratch 目录 + 独立 XDG 目录 + **不带 --auto**（不自动批准工具），
+    加了 `--pure` 不加载外部插件。只取 stdout 正文；失败/超时抛 AgentError（上层退回固定模板）。
+    """
+    key = read_api_key()
+    root = config.VOICE_ROOT
+    scratch = root / "work" / ("v-" + uuid.uuid4().hex[:10])
+    scratch.mkdir(parents=True, exist_ok=True)
+    write_opencode_config(scratch)
+    xdg = root / "xdg"
+    env = dict(os.environ)
+    env["OPENCODE_GO_KEY"] = key
+    env["OPENCODE_GO_SESSION"] = "tb-voice-" + uuid.uuid4().hex[:8]
+    env["XDG_DATA_HOME"] = str(xdg / "data")
+    env["XDG_CACHE_HOME"] = str(xdg / "cache")
+    env["XDG_CONFIG_HOME"] = str(xdg / "config")
+    for sub in ("data", "cache", "config"):
+        (xdg / sub).mkdir(parents=True, exist_ok=True)
+    env.setdefault("HOME", os.environ.get("USERPROFILE", ""))
+    cmd = [
+        opencode_command(), "run", "--pure", "--dir", str(scratch),
+        "-m", config.OPENCODE_MODEL, _flatten(prompt),
+    ]
+    try:
+        proc = subprocess.run(
+            cmd, cwd=str(scratch), capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=timeout, env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise AgentError(f"小D语气重写超时（>{timeout}s）") from exc
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
+    if proc.returncode != 0:
+        raise AgentError(f"小D语气重写失败（退出码 {proc.returncode}）")
+    text = _clean_voice_stdout(proc.stdout or "")
+    if not text:
+        raise AgentError("小D语气重写输出为空")
+    return text
