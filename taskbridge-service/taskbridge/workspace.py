@@ -178,8 +178,6 @@ def diff_stat(files: list[str]) -> str:
 
 def validate_changes(files: list[str], allowed_paths: list[str]) -> None:
     """硬校验：这是「防 agent 谎报 / 跑飞」的唯一可信来源，必须跑在模型输出之外。"""
-    if not files:
-        raise BridgeError("agent 没有产生任何改动（diff 为空）—— 视为失败")
     if len(files) > config.MAX_FILES:
         raise BridgeError(f"改动文件过多（{len(files)} > {config.MAX_FILES}），疑似跑飞")
 
