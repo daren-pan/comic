@@ -69,6 +69,9 @@ class TaskStore:
             self._conn.execute("ALTER TABLE tasks ADD COLUMN push_ok INTEGER NOT NULL DEFAULT 1")
         if "push_error" not in cols:
             self._conn.execute("ALTER TABLE tasks ADD COLUMN push_error TEXT NOT NULL DEFAULT ''")
+        for col in ("deploy_target", "deploy_job_id", "deploy_status", "deploy_log"):
+            if col not in cols:
+                self._conn.execute(f"ALTER TABLE tasks ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
 
     # ---- 写 ----
 

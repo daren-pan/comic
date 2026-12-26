@@ -38,6 +38,7 @@ class TaskIn(BaseModel):
 
 class ApplyIn(BaseModel):
     message: str = Field(..., min_length=5, description="提交信息，按 Conventional Commits 写")
+    deploy: str | None = Field(default=None, description="可选：提交成功后发布的目标（web / front）")
 
 
 class CommandIn(BaseModel):
@@ -94,10 +95,17 @@ def get_task(task_id: str, full: bool = False) -> dict:
 @app.post("/tasks/{task_id}/apply")
 def apply_task(task_id: str, body: ApplyIn) -> dict:
     try:
-        task = worker.apply_task(store, task_id, body.message.strip())
+        task = worker.apply_task(store, task_id, body.message.strip(), deploy=body.deploy)
     except Exception as exc:  # BridgeError 等
         raise HTTPException(400, str(exc)) from exc
-    return {"id": task_id, "status": task["status"], "commit": task["commit_hash"]}
+    return {
+        "id": task_id,
+        "status": task["status"],
+        "commit": task["commit_hash"],
+        "deploy_target": task.get("deploy_target") or "",
+        "deploy_status": task.get("deploy_status") or "",
+        "deploy_job_id": task.get("deploy_job_id") or "",
+    }
 
 
 @app.post("/tasks/{task_id}/discard")
@@ -137,8 +145,12 @@ def _brief(task: dict) -> dict:
         # 推送失败不改本地提交的结果，单独暴露给调用方判断要不要人工补推
         "push_ok": bool(task.get("push_ok", 1)),
         "push_error": task.get("push_error", ""),
-        "error": task["error"],
-        "created_at": task["created_at"],
+          "error": task["error"],
+          "deploy_target": task.get("deploy_target") or "",
+          "deploy_job_id": task.get("deploy_job_id") or "",
+          "deploy_status": task.get("deploy_status") or "",
+          "deploy_log": (task.get("deploy_log") or "")[-1500:],
+          "created_at": task["created_at"],
         "updated_at": task["updated_at"],
         "log_tail": (task.get("log_tail") or "")[-1200:],
     }

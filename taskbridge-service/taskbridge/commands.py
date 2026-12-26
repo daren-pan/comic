@@ -19,7 +19,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from . import config, worker
+from . import config, deploy_client, worker
 from .store import TaskStore
 
 RE_TASK_ID = re.compile(r"^([0-9A-Fa-f]{8})\b\s*(.*)$", re.DOTALL)
@@ -40,6 +40,9 @@ _STATUS_TEXT = {
     "discarded": "已丢弃",
     "failed": "失败",
     "answered": "已回答",
+    "deploying": "发布中",
+    "deployed": "已发布",
+    "deploy_failed": "发布失败",
 }
 
 #: 命令词 → 规范名
@@ -53,6 +56,9 @@ _VERBS = {
     "进度": "status",
     "状态": "status",
     "status": "status",
+    "发布": "deploy",
+    "部署": "deploy",
+    "deploy": "deploy",
 }
 
 
@@ -71,6 +77,8 @@ def handle(store: TaskStore, text: str) -> dict[str, Any]:
         return _apply(store, rest)
     if verb == "discard":
         return _discard(store, rest)
+    if verb == "deploy":
+        return _deploy(store, rest)
 
     return _submit(store, text)
 
@@ -80,6 +88,9 @@ def _split_verb(text: str) -> tuple[str, str]:
 
     只在**形状像命令**时才认，避免把「提交按钮点了没反应，帮我修一下」这种需求误判成提交。
     """
+    # 「应用并发布 web」「应用 XXXX 并发布 web」：整体当 apply，后半交给 _apply 解析
+    if text.startswith("应用") and ("并发布" in text or "然后发布" in text):
+        return "apply", text[2:].strip()
     parts = text.split(maxsplit=1)
     head = parts[0].strip("，,。.！!？? ")
     verb = _VERBS.get(head.lower()) if head.isascii() else _VERBS.get(head)
@@ -91,7 +102,7 @@ def _split_verb(text: str) -> tuple[str, str]:
         return "", text
     if rest and not RE_TASK_ID.match(rest):
         # 应用可以带自定义提交信息（Conventional Commits 才有冒号）；其它动词只认任务号
-        if not (verb == "apply" and ":" in rest):
+        if not (verb == "apply" and ":" in rest) and verb != "deploy":
             return "", text
     return verb, rest
 
@@ -152,43 +163,82 @@ def _status(store: TaskStore, rest: str) -> dict[str, Any]:
         return {"reply": f"没有找到任务 {task_id}，确认下编号。"}
 
     status = task["status"]
+    deploy_line = _deploy_line(store, task_id, task)
     if status == "awaiting_review":
         files = "\n".join(f"· {f}" for f in task["files"]) or "· （无）"
         return {
             "reply": (
                 f"{task_id} 改完了，等你确认：\n{files}\n"
                 f"改动量：{task['diff_stat'] or ''}\n"
-                f"回复「应用」提交，或「丢弃」放弃。"
+                f"回复「应用」提交，或「丢弃」放弃。{deploy_line}"
             ),
             "task_id": task_id,
             "status": status,
         }
     if status == "answered":
         return {
-            "reply": f"{task_id} 的回答：\n" + (task.get("answer") or ""),
+            "reply": f"{task_id} 的回答：\n" + (task.get("answer") or "") + deploy_line,
             "task_id": task_id,
             "status": status,
         }
     if status == "applied":
         return {
-            "reply": f"{task_id} 已提交（commit {task['commit_hash']}）。",
+            "reply": f"{task_id} 已提交（commit {task['commit_hash']}）。" + deploy_line,
             "task_id": task_id,
             "status": status,
         }
     if status == "failed":
         return {
-            "reply": f"{task_id} 失败：{task['error'] or '未知原因'}",
+            "reply": f"{task_id} 失败：{task['error'] or '未知原因'}" + deploy_line,
             "task_id": task_id,
             "status": status,
         }
     return {
-        "reply": f"{task_id} 当前状态：{_STATUS_TEXT.get(status, status)}。",
+        "reply": f"{task_id} 当前状态：{_STATUS_TEXT.get(status, status)}。{deploy_line}",
         "task_id": task_id,
         "status": status,
     }
 
 
+def _deploy_line(store: TaskStore, task_id: str, task: dict[str, Any]) -> str:
+    """进度文案里的发布一行（没有发布记录就返回空串）。"""
+    target = task.get("deploy_target") or ""
+    if not target:
+        return ""
+    ds = task.get("deploy_status") or ""
+    job = task.get("deploy_job_id") or ""
+    # 发布中：向 helper 拉一次最新状态；结束就落库（推送仍由后台线程负责）
+    if ds == "running" and job:
+        try:
+            info = deploy_client.status(job)
+            st = str(info.get("status") or "")
+            if st in ("succeeded", "failed"):
+                upd: dict[str, Any] = {"deploy_status": st, "deploy_log": str(info.get("log_tail") or "")[-3000:]}
+                if task.get("status") == "deploying":
+                    upd["status"] = "deployed" if st == "succeeded" else "deploy_failed"
+                store.update(task_id, **upd)
+                ds = st
+        except deploy_client.DeployError:
+            pass
+    # helper 的结果词是 succeeded / failed（与任务状态词不同）
+    label = {"succeeded": "已发布", "failed": "发布失败"}.get(ds) or _STATUS_TEXT.get(ds, ds)
+    if ds in ("running", "busy") and job:
+        label += f"（job {job}）"
+    line = f"\n发布 {target}：{label}"
+    if ds in ("failed", "deploy_failed"):
+        log = (task.get("deploy_log") or "").strip()
+        if log:
+            line += f"\n{log[-500:]}"
+    return line
+
+
 def _apply(store: TaskStore, rest: str) -> dict[str, Any]:
+    rest = (rest or "").strip()
+    deploy = ""
+    m = re.search(r"(?:并|然后)?\s*发布\s*(web|front)\s*$", rest, re.I)
+    if m:
+        deploy = m.group(1).lower()
+        rest = rest[: m.start()].strip()
     task_id, message = _pick(store, rest)
     if not task_id:
         return {"reply": "现在没有待确认的任务。"}
@@ -196,16 +246,55 @@ def _apply(store: TaskStore, rest: str) -> dict[str, Any]:
         task = store.get(task_id) or {}
         message = _default_message(task_id, task.get("files") or [])
     try:
-        task = worker.apply_task(store, task_id, message)
+        task = worker.apply_task(store, task_id, message, deploy=deploy or None)
     except Exception as exc:  # BridgeError 等
         return {"reply": f"提交失败：{exc}", "task_id": task_id}
+    reply = f"{task_id} 已提交（commit {task['commit_hash']}）：{message}\n改动已进主分支。"
+    if deploy:
+        ds = task.get("deploy_status") or ""
+        if ds == "running":
+            reply += f"\n已发起发布 {deploy}（job {task.get('deploy_job_id')}），完成后通知你。"
+        elif ds == "busy":
+            reply += f"\n发布 {deploy} 未开始：已有发布在进行中，稍后回复「发布 {deploy}」。"
+        elif ds == "skipped":
+            reply += f"\n推送失败，未发起发布 {deploy}。"
+        else:
+            reply += f"\n发布 {deploy} 发起失败：{task.get('deploy_log') or '未知原因'}"
+    else:
+        reply += "\n需要上线就回复「发布 web」或「应用并发布 web」。"
     return {
-        "reply": (
-            f"{task_id} 已提交（commit {task['commit_hash']}）：{message}\n"
-            "改动已进主分支，需要上线就发「部署网页端」。"
-        ),
+        "reply": reply,
         "task_id": task_id,
-        "status": "applied",
+        "status": task.get("status"),
+        "deploy_status": task.get("deploy_status") or "",
+    }
+
+
+def _deploy(store: TaskStore, rest: str) -> dict[str, Any]:
+    """直接发布：只做发布，不动代码。用法：发布 web / 发布 front。"""
+    parts = (rest or "").strip().lower().split()
+    target = parts[0] if parts else ""
+    if target not in deploy_client.TARGETS:
+        return {"reply": f"用法：发布 web 或 发布 front（支持：{'、'.join(deploy_client.TARGETS)}）。"}
+    task = store.create("deploy", f"发布 {target}", [], mode="deploy")
+    store.update(task["id"], status="deploying")
+    try:
+        task = worker.start_deploy(store, task["id"], target, announce=False)
+    except Exception as exc:
+        return {"reply": f"发布启动失败：{exc}", "task_id": task["id"]}
+    ds = task.get("deploy_status") or ""
+    if ds == "running":
+        msg = f"已开始发布 {target}（任务 {task['id']}，job {task.get('deploy_job_id')}），完成后通知你。"
+    elif ds == "busy":
+        msg = f"发布 {target} 未开始：已有发布在进行中，稍后再回复「发布 {target}」。"
+    else:
+        msg = f"发布 {target} 启动失败：{task.get('deploy_log') or '未知原因'}"
+    return {
+        "reply": msg,
+        "task_id": task["id"],
+        "status": task.get("status"),
+        "deploy_status": ds,
+        "deploy_job_id": task.get("deploy_job_id") or "",
     }
 
 

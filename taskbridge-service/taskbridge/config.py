@@ -119,3 +119,11 @@ PUSH_TARGETS = tuple(
 )
 PUSH_ENABLED = os.environ.get("TB_PUSH_ENABLED", "true").lower() in ("1", "true", "yes")
 PUSH_TIMEOUT = int(os.environ.get("TB_PUSH_TIMEOUT", "10"))
+# ---- 宿主机发布助手（deploy-helper）----
+#: helper 地址：容器经 host-gateway 访问宿主机上的 8899 端口
+DEPLOY_URL = os.environ.get("TB_DEPLOY_URL", "http://host.docker.internal:8899")
+#: 调用 helper 的服务令牌（请求头 X-Deploy-Token；与 helper 同一份）
+DEPLOY_TOKEN = os.environ.get("TB_DEPLOY_TOKEN", "")
+#: 轮询间隔（秒）与最长等待（秒）
+DEPLOY_POLL_INTERVAL = float(os.environ.get("TB_DEPLOY_POLL_INTERVAL", "3"))
+DEPLOY_WAIT_TIMEOUT = int(os.environ.get("TB_DEPLOY_WAIT_TIMEOUT", "1200"))

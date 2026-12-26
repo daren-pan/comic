@@ -37,3 +37,18 @@ Dify 的 HTTP 节点经 `ssrf_proxy`（squid）出网，squid 默认会缓存 GE
 apply 成功后会**先在本地提交，再推远端** —— 两步都在同一次 apply 里完成，无需再手工 push。
 推送失败**不回滚**本地提交（提交已在 `tb/<任务号>` 分支上，代码不会丢）：错误按原样回报到 QQ，并附上补救命令，方便人工补推或修正凭据后重试。
 容器里必须装 `openssh-client`，且把宿主 `~/.ssh` **只读**挂载进容器；缺任一项时 `git push` 会报 `cannot run ssh`（找不到 ssh 可执行文件或读不到密钥）。
+## 改完代码要发布：只能走宿主机白名单助手（deploy-helper）
+
+`comic-taskbridge` 跑在容器里，没有 docker CLI 也没有 `/var/run/docker.sock`（见上一条同类问题）。发布要动宿主机 docker，但**不能把 socket 挂进容器** —— 那等于把宿主机 root 交给 agent。
+处理：宿主机上跑 `deploy/deploy_helper.py`（systemd `deploy-helper.service`），只监听 docker0 网关、只认 `X-Deploy-Token`、只接受白名单 target：
+
+| target | 固定命令 |
+|---|---|
+| `web` | `bash deploy/up.sh --web` |
+| `front` | `bash deploy/up.sh --front` |
+
+成功后顺手 `docker exec comic-front nginx -s reload`：comic-app 重建后 IP 会变，comic-front 的 nginx 只在启动时解析一次 upstream，不重载就一直 502（见 `deploy` 相关笔记）。
+同一时刻只允许一个发布在跑：忙时 `POST /release` 返回 409 `busy`，只读查询不受影响。
+TaskBridge 侧：`deploy_client.py` 客户端 + `worker.start_deploy/_watch_deploy`（轮询结果、写回 `deploy_*` 字段并推 QQ）。
+命令：`发布 web`（纯发布）/ `应用 XXXX`（只提交，不发布）/ `应用并发布 web`、`应用 XXXX 并发布 front`（提交成功且推送成功后才发起发布）。回复带「发布」但不在动词形状里的照常当需求提交。
+踩坑：`helper` 的 `REPO/LOG_DIR` 在模块导入时读环境变量；测试注入要在 import 前设 env 或直接改模块属性。systemd 的 `EnvironmentFile` 需 `chmod 600`。
