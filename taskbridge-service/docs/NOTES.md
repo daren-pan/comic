@@ -66,3 +66,5 @@ TaskBridge 侧：`deploy_client.py` 客户端 + `worker.start_deploy/_watch_depl
 固定小D文案只是骨架与兜底；实际每条对外消息（同步回执 + 异步推送 + 发布结果）都会把 `messages.py` 渲染出的标准模板交给 `voice.say()/say_status()`：
 `agent.run_voice()` 在独立 scratch 目录跑 `opencode run --pure --dir <空目录> -m <模型>`（**不带 --auto、不加载插件**，独立 `VOICE_ROOT`/XDG，与任务 opencode 隔离），让它以小D口吻重写标准通知；默认 `TB_VOICE=opencode`，`TB_VOICE_TIMEOUT=25s`，`TB_VOICE=off` 可切回固定文案。
 重写后由 `voice._valid()` 硬校验：首行标签/任务号/commit/job/耗时/退出码原样、所有「」里的命令与参数一个不少、文件路径齐全、提交信息/需求/改动/日志尾部原文保留、最后一行以「下一步：」开头、整条 ≤ `PUSH_MAX_CHARS`。任何一项不过、超时或 opencode 异常 → 自动退回标准模板（`[voice]` 日志可见），所以事实/命令永远不丢。实测单次重写约 5~6 秒（容器内）；同步命令会慢几秒，异步推送由后台线程承担。
+
+省调用原则（2026-12-26 优化）：**任务自己产出的文字不再二次 voice**——`_run_ask` / code 无改动回答的 `answered`、改完待审的 `review`（说明来自任务 opencode 带的小D人设）、任务失败的 `failed` 都直接 `messages.render` 套模板（`messages.render` 的固定小D串只作标签/引导骨架）。`voice.say` 只留给任务 opencode 不在场时的控制面消息：已受理回执、帮助、应用/丢弃/发布回执、进度查询、发布结果/超时等。

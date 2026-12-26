@@ -88,6 +88,7 @@ def _voice(canonical: str) -> str:
     if not _valid(canonical, voiced):
         print("[voice] opencode 输出未通过校验（骨架/命令/事实可能被改动），退回标准模板", flush=True)
         return canonical
+    print(f"[voice] 已由 opencode 现写（{len(canonical)}→{len(voiced)} 字）", flush=True)
     return voiced
 
 

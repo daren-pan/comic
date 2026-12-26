@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import agent, config, deploy_client, notify, persona, voice, workspace
+from . import agent, config, deploy_client, messages, notify, persona, voice, workspace
 from .store import TaskStore
 
 _QUEUE: "queue.Queue[str]" = queue.Queue()
@@ -123,7 +123,8 @@ def _run_one(store: TaskStore, task_id: str) -> None:
                 diff_text="",
                 error="",
             )
-            notify.push_text(voice.say("answered", task_id=task_id, answer=answer))
+            # 回答是本次任务 opencode 自己写的小D口吻 → 直接套标准模板，不再额外调一次 voice
+            notify.push_text(messages.render("answered", task_id=task_id, answer=answer))
             return
         store.update(
             task_id,
@@ -139,15 +140,15 @@ def _run_one(store: TaskStore, task_id: str) -> None:
     except workspace.BridgeError as exc:
         _cleanup_failed(branch, original, baseline)
         store.update(task_id, status="failed", error=str(exc))
-        notify.push_text(voice.say("failed", task_id=task_id, error=str(exc)))
+        notify.push_text(messages.render("failed", task_id=task_id, error=str(exc)))
     except agent.AgentError as exc:
         _cleanup_failed(branch, original, baseline)
         store.update(task_id, status="failed", error=str(exc))
-        notify.push_text(voice.say("failed", task_id=task_id, error=str(exc)))
+        notify.push_text(messages.render("failed", task_id=task_id, error=str(exc)))
     except Exception as exc:  # noqa: BLE001 —— 任何意外都要落成 failed，不能卡在 running
         _cleanup_failed(branch, original, baseline)
         store.update(task_id, status="failed", error=f"{type(exc).__name__}: {exc}")
-        notify.push_text(voice.say("failed", task_id=task_id, error=f"{type(exc).__name__}: {exc}"))
+        notify.push_text(messages.render("failed", task_id=task_id, error=f"{type(exc).__name__}: {exc}"))
 
 
 def _notify_review(store: TaskStore, task_id: str) -> None:
@@ -155,7 +156,8 @@ def _notify_review(store: TaskStore, task_id: str) -> None:
     task = store.get(task_id)
     if not task:
         return
-    notify.push_text(voice.say(
+    # 待审的「说明」来自本次任务 opencode（已带小D人设）→ 直接套标准模板，不再额外调 voice
+    notify.push_text(messages.render(
         "review", task_id=task_id, files=task.get("files") or [],
         diff_stat=task.get("diff_stat") or "", answer=task.get("answer") or "",
     ))
@@ -207,11 +209,11 @@ def _run_ask(store: TaskStore, task: dict) -> None:
         Path(workspace.config.REPO_ROOT / _INTERNAL).unlink(missing_ok=True)
 
         store.update(task_id, status="answered", answer=answer, files=[], error="")
-        notify.push_text(voice.say("answered", task_id=task_id, answer=answer))
+        notify.push_text(messages.render("answered", task_id=task_id, answer=answer))
     except Exception as exc:  # noqa: BLE001
         workspace.abort_branch([], original)
         store.update(task_id, status="failed", error=f"{type(exc).__name__}: {exc}")
-        notify.push_text(voice.say(
+        notify.push_text(messages.render(
             "failed", task_id=task_id, error=f"{type(exc).__name__}: {exc}",
             hint="主人重新提问即可；回复「进度 " + task_id + "」看日志",
         ))
