@@ -25,6 +25,14 @@ _STARTED = False
 _INTERNAL = "opencode.json"
 
 
+#: 追加到每个任务提示词末尾的环境说明：容器里没有 docker，查容器状态走只读小工具
+ENV_HINT = (
+    "\n\n[环境提示] 你运行在 comic-taskbridge 容器里，没有 docker 命令和 docker.sock。"
+    "需要查看宿主机上 comic 相关容器（comic-app / comic-web / comic-front / comic-mysql 等）的运行状态时，"
+    "运行 `python3 deploy/deploy_ctl.py status`（只读，经宿主机 deploy-helper 查询），不要回答“查不到 docker”。"
+)
+
+
 def start_worker(store: TaskStore) -> None:
     global _STARTED
     if _STARTED:
@@ -83,7 +91,9 @@ def _run_one(store: TaskStore, task_id: str) -> None:
         branch, original = workspace.start_branch(task_id)
 
         agent.write_opencode_config(workspace.config.REPO_ROOT)
-        log_tail, code, _stdout = agent.run_task(workspace.config.REPO_ROOT, task["prompt"], task_id)
+        log_tail, code, _stdout = agent.run_task(
+            workspace.config.REPO_ROOT, task["prompt"] + ENV_HINT, task_id
+        )
         store.update(task_id, log_tail=log_tail[-6000:])
 
         all_changed = _paths_from_status(workspace.baseline_status())
@@ -185,7 +195,7 @@ def _run_ask(store: TaskStore, task: dict) -> None:
         baseline = _paths_from_status(workspace.baseline_status())
         agent.write_opencode_config(workspace.config.REPO_ROOT)
         tail, code, stdout = agent.run_task(
-            workspace.config.REPO_ROOT, ASK_PREFIX + task["prompt"], task_id
+            workspace.config.REPO_ROOT, ASK_PREFIX + task["prompt"] + ENV_HINT, task_id
         )
         answer = _clean_answer(stdout, tail)
 

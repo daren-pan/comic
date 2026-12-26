@@ -12,6 +12,7 @@
   POST /release             {target} -> 202 {job_id} | 409 {error:"busy", job_id}
   GET  /release/{job_id}    {job_id, target, status, exit_code, note, log_tail}
   GET  /release/latest      最近一次发布
+  GET  /status              只读：comic-* 容器的运行状态（docker ps）
 
 状态机：running → succeeded | failed。同一时刻只允许一个发布在跑（串行），
 后来的请求得到 409 busy —— 只读查询（/release/...）不受影响。
@@ -63,6 +64,26 @@ def _public(job: dict) -> dict:
     out["note"] = job.get("note", "")
     out["log_tail"] = _tail(job.get("log", ""))
     return out
+
+
+def _container_status() -> list[dict]:
+    """只读查询宿主机上的 comic-* 容器（固定 docker ps 命令，不接受任何参数）。"""
+    r = subprocess.run(
+        ["docker", "ps", "-a", "--format", "{{.Names}}\t{{.Image}}\t{{.Status}}\t{{.Ports}}"],
+        capture_output=True, text=True, timeout=20,
+    )
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or "docker ps failed").strip()[:300])
+    items: list[dict] = []
+    for line in r.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) < 4:
+            continue
+        name = parts[0].split(",")[0].strip()
+        if not name.startswith("comic-"):
+            continue
+        items.append({"name": name, "image": parts[1], "status": parts[2], "ports": parts[3] or "-"})
+    return sorted(items, key=lambda x: x["name"])
 
 
 def _run_job(job_id: str, target: str) -> None:
@@ -144,6 +165,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(403, {"error": "forbidden"})
         if path == "/targets":
             return self._send(200, {"targets": [{"name": k, "cmd": " ".join(v)} for k, v in TARGETS.items()]})
+        if path == "/status":
+            try:
+                items = _container_status()
+            except Exception as exc:  # noqa: BLE001
+                return self._send(502, {"error": "docker_status_failed", "message": str(exc)})
+            return self._send(200, {"ts": time.strftime("%F %T"), "containers": items})
         if path == "/release/latest":
             with _lock:
                 job = _jobs[max(_jobs, key=lambda k: _jobs[k]["started_at"])] if _jobs else None

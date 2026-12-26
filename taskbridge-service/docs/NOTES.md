@@ -52,3 +52,5 @@ apply 成功后会**先在本地提交，再推远端** —— 两步都在同�
 TaskBridge 侧：`deploy_client.py` 客户端 + `worker.start_deploy/_watch_deploy`（轮询结果、写回 `deploy_*` 字段并推 QQ）。
 命令：`发布 web`（纯发布）/ `应用 XXXX`（只提交，不发布）/ `应用并发布 web`、`应用 XXXX 并发布 front`（提交成功且推送成功后才发起发布）。回复带「发布」但不在动词形状里的照常当需求提交。
 踩坑：`helper` 的 `REPO/LOG_DIR` 在模块导入时读环境变量；测试注入要在 import 前设 env 或直接改模块属性。systemd 的 `EnvironmentFile` 需 `chmod 600`。
+## agent 查容器状态：deploy-helper 加只读 `/status`，容器内走 `deploy/deploy_ctl.py status`
+第一版 helper 只有发布接口，所以问「查容器状态」时 agent 仍只能答“没有 docker”。补法：helper 新增 `GET /status`（同一令牌），固定执行只读 `docker ps -a`，只返回 `comic-*` 的 name/image/status/ports；容器内 `python3 deploy/deploy_ctl.py status` 读 `TB_DEPLOY_URL` / `TB_DEPLOY_TOKEN` 直连它。`worker.ENV_HINT` 追加到每个任务提示词末尾告诉 agent 怎么用。发布仍只能由人回复「发布 web」/「应用并发布」触发，agent 拿不到 `/release` 入口。
