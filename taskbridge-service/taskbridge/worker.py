@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import agent, config, deploy_client, messages, notify, workspace
+from . import agent, config, deploy_client, messages, notify, persona, workspace
 from .store import TaskStore
 
 _QUEUE: "queue.Queue[str]" = queue.Queue()
@@ -92,7 +92,9 @@ def _run_one(store: TaskStore, task_id: str) -> None:
 
         agent.write_opencode_config(workspace.config.REPO_ROOT)
         log_tail, code, _stdout = agent.run_task(
-            workspace.config.REPO_ROOT, task["prompt"] + ENV_HINT, task_id
+            workspace.config.REPO_ROOT,
+            task["prompt"] + ENV_HINT + persona.style_hint(config.PERSONA_ENABLED),
+            task_id,
         )
         store.update(task_id, log_tail=log_tail[-6000:])
 
@@ -190,7 +192,9 @@ def _run_ask(store: TaskStore, task: dict) -> None:
         baseline = _paths_from_status(workspace.baseline_status())
         agent.write_opencode_config(workspace.config.REPO_ROOT)
         tail, code, stdout = agent.run_task(
-            workspace.config.REPO_ROOT, ASK_PREFIX + task["prompt"] + ENV_HINT, task_id
+            workspace.config.REPO_ROOT,
+            ASK_PREFIX + task["prompt"] + ENV_HINT + persona.style_hint(config.PERSONA_ENABLED),
+            task_id,
         )
         answer = _clean_answer(stdout, tail)
 

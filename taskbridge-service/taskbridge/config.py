@@ -119,6 +119,10 @@ PUSH_TARGETS = tuple(
 )
 PUSH_ENABLED = os.environ.get("TB_PUSH_ENABLED", "true").lower() in ("1", "true", "yes")
 PUSH_TIMEOUT = int(os.environ.get("TB_PUSH_TIMEOUT", "10"))
+
+# ---- 小D 人设（只影响 opencode 写给用户看的文字，不动逻辑）----
+#: TB_PERSONA=off / 0 / false 可关闭；默认开启
+PERSONA_ENABLED = os.environ.get("TB_PERSONA", "on").strip().lower() not in ("off", "0", "false", "no")
 # ---- 宿主机发布助手（deploy-helper）----
 #: helper 地址：容器经 host-gateway 访问宿主机上的 8899 端口
 DEPLOY_URL = os.environ.get("TB_DEPLOY_URL", "http://host.docker.internal:8899")
