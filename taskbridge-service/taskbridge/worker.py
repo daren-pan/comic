@@ -94,6 +94,24 @@ def _run_one(store: TaskStore, task_id: str) -> None:
         if skipped:
             # 只写日志：这些是你自己正在改的文件，不该出现在给用户看的文案里
             store.update(task_id, log_tail=(log_tail + f"\n[baseline] 未纳入：{', '.join(skipped)}")[-6000:])
+        if not files:
+            # 没有代码改动（查代码 / 执行指令 / agent 判断无需改）：
+            # 不当失败，也不进待审 —— 把 agent 的答复直接推给用户（2026-12-26）
+            answer = _clean_answer(_stdout, log_tail)
+            Path(workspace.config.REPO_ROOT / _INTERNAL).unlink(missing_ok=True)
+            workspace.abort_branch([], original)
+            store.update(
+                task_id,
+                status="answered",
+                answer=answer,
+                files=[],
+                branch="",
+                diff_stat="",
+                diff_text="",
+                error="",
+            )
+            notify.push_text(f"{task_id} 回答：\n{answer[:1500]}")
+            return
         store.update(
             task_id,
             status="awaiting_review",
