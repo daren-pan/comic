@@ -223,11 +223,18 @@ def _apply(store: TaskStore, rest: str) -> dict[str, Any]:
             ),
             "task_id": task_id,
         }
-    reply = messages.render(
-        "applied", task_id=task_id, commit=task.get("commit_hash") or "-", message=message,
-        deploy=deploy, deploy_state=task.get("deploy_status") or "",
-        deploy_job=task.get("deploy_job_id") or "", deploy_log=task.get("deploy_log") or "",
-    )
+    if task.get("push_ok", 1):
+        reply = messages.render(
+            "applied", task_id=task_id, commit=task.get("commit_hash") or "-", message=message,
+            deploy=deploy, deploy_state=task.get("deploy_status") or "",
+            deploy_job=task.get("deploy_job_id") or "", deploy_log=task.get("deploy_log") or "",
+        )
+    else:
+        # 提交成功但推送失败：不能回「已推送」；明确给补推步骤，发布也不会发起（deploy_status=skipped）
+        reply = messages.render(
+            "unpushed", task_id=task_id, commit=task.get("commit_hash") or "-", message=message,
+            push_msg=task.get("push_error") or task.get("error") or "", deploy=deploy,
+        )
     return {
         "reply": reply,
         "task_id": task_id,
