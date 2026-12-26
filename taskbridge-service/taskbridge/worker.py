@@ -119,6 +119,7 @@ def _run_one(store: TaskStore, task_id: str) -> None:
             files=files,
             diff_stat=workspace.diff_stat(files),
             diff_text=workspace.diff_text(files)[-20000:],
+            answer=_clean_answer(_stdout, log_tail),
             error="" if code == 0 else f"agent 退出码 {code}（改动已产出，请人工判断）",
         )
         _notify_review(store, task_id)
@@ -142,10 +143,12 @@ def _notify_review(store: TaskStore, task_id: str) -> None:
     if not task:
         return
     files = "\n".join(f"· {f}" for f in task["files"]) or "· （无）"
+    answer = (task.get("answer") or "").strip()
     text = (
         f"{task_id} 改完了，等你确认：\n{files}\n"
         f"改动量：{task['diff_stat'] or ''}\n"
-        f"回复「应用 {task_id}」提交，「丢弃 {task_id}」放弃。"
+        + (f"\n答复：\n{answer[:1000]}\n" if answer else "")
+        + f"回复「应用 {task_id}」提交，「丢弃 {task_id}」放弃。"
     )
     notify.push_text(text)
 
