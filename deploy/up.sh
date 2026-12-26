@@ -252,11 +252,21 @@ for i in $(seq 1 40); do
 done
 
 # 应用能否连上库：在容器内打自己的接口（不依赖宿主机有没有 curl）
-if compose exec -T comic-app python -c \
-     "import urllib.request,json;print('   comic-app /api/health →',json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=10))['data'])" 2>/dev/null; then
+# 刚 recreate 的容器要等 uvicorn 起来并连上 mysql，首次探测常见 Connection refused —— 必须重试，不能一次判死
+app_ok=0
+for i in $(seq 1 40); do
+  if app_out="$(compose exec -T comic-app python -c \
+       "import urllib.request,json;print('   comic-app /api/health →',json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=5))['data'])" 2>/dev/null)"; then
+    echo "$app_out"
+    app_ok=1
+    break
+  fi
+  sleep 1
+done
+if [ "$app_ok" = "1" ]; then
   echo "   ✅"
 else
-  die "comic-app 自检失败 —— 看日志：docker compose -f deploy/docker-compose.yml logs comic-app"
+  die "comic-app 自检失败（40 秒内 /api/health 未就绪）—— 看日志：docker compose -f deploy/docker-compose.yml logs comic-app"
 fi
 
 # 表是否齐（老库没跑 --migrate 的典型症状：管理台任务列表 / 消息中心运行期报错）——
