@@ -125,6 +125,32 @@ class MessageFormatTest(unittest.TestCase):
         self.assertIn("发布 web", out.splitlines()[-1])
         self.assertIn("应用并发布 web", out.splitlines()[-1])
 
+    def test_every_message_has_xiaod_flavor(self):
+        """人设 + 固定模板：每条至少带小D/主人，同时保留标签头与下一步。"""
+        for kind, fields in SAMPLES:
+            with self.subTest(kind=kind, fields={k: str(v)[:16] for k, v in fields.items()}):
+                out = messages.render(kind, **fields)
+                self.assertTrue("小D" in out or "主人" in out, f"{kind} 缺少小D口吻：\n{out}")
+                self.assertTrue(out.splitlines()[0].startswith("【"))
+                self.assertTrue(out.splitlines()[-1].startswith("下一步："))
+        for st in ("awaiting_review", "answered", "applied", "failed", "queued", "running",
+                   "discarded", "deploying", "deployed", "deploy_failed"):
+            out = messages.status(dict(id=TASK, status=st, answer="答案", files=["a.py"], diff_stat="1 file",
+                                       error="err", commit_hash="abc1234", commit_msg="fix: x",
+                                       deploy_target="web", deploy_status="succeeded", deploy_log="log", deploy_job_id=JOB))
+            self.assertTrue("小D" in out or "主人" in out, f"status={st} 缺少小D口吻：\n{out}")
+
+    def test_receipts_keep_fixed_fields(self):
+        """人设不吞固定字段：commit/文件/下一步命令仍在。"""
+        a = messages.render("applied", task_id=TASK, commit="abc1234", message="fix: x")
+        self.assertIn("【已提交】#" + TASK, a)
+        self.assertIn("commit abc1234", a)
+        self.assertIn("提交信息：fix: x", a)
+        r = messages.render("review", task_id=TASK, files=["a.py"], diff_stat="1 file changed", answer="改了")
+        self.assertIn("改动：1 个文件", r)
+        self.assertIn("· a.py", r)
+        self.assertIn("说明：改了", r)
+
 
 if __name__ == "__main__":
     unittest.main()

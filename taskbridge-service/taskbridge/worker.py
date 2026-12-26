@@ -213,7 +213,7 @@ def _run_ask(store: TaskStore, task: dict) -> None:
         store.update(task_id, status="failed", error=f"{type(exc).__name__}: {exc}")
         notify.push_text(messages.render(
             "failed", task_id=task_id, error=f"{type(exc).__name__}: {exc}",
-            hint="重新提问即可；回复「进度 " + task_id + "」看日志",
+            hint="主人重新提问即可；回复「进度 " + task_id + "」看日志",
         ))
 
 

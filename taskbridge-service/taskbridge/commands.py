@@ -219,7 +219,7 @@ def _apply(store: TaskStore, rest: str) -> dict[str, Any]:
         return {
             "reply": messages.render(
                 "failed", task_id=task_id, error=f"提交失败：{exc}",
-                hint=f"改动仍在待审，回复「进度 {task_id}」查看后重试",
+                hint=f"主人别担心，改动仍在待审；回复「进度 {task_id}」查看后重试",
             ),
             "task_id": task_id,
         }
@@ -257,7 +257,7 @@ def _deploy(store: TaskStore, rest: str) -> dict[str, Any]:
         return {
             "reply": messages.render(
                 "failed", task_id=task["id"], error=f"发布启动失败：{exc}",
-                hint=f"确认 deploy-helper 正常后回复「发布 {target}」重试",
+                hint=f"主人确认 deploy-helper 正常后回复「发布 {target}」重试",
             ),
             "task_id": task["id"],
         }
@@ -317,7 +317,7 @@ def _discard(store: TaskStore, rest: str) -> dict[str, Any]:
         return {
             "reply": messages.render(
                 "failed", task_id=task_id, error=f"丢弃失败：{exc}",
-                hint="待确认改动不受影响；稍后重发「丢弃」或发「进度」查看",
+                hint="主人别担心，待确认改动不受影响；稍后重发「丢弃」或发「进度」查看",
             ),
             "task_id": task_id,
         }
