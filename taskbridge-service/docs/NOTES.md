@@ -54,3 +54,5 @@ TaskBridge 侧：`deploy_client.py` 客户端 + `worker.start_deploy/_watch_depl
 踩坑：`helper` 的 `REPO/LOG_DIR` 在模块导入时读环境变量；测试注入要在 import 前设 env 或直接改模块属性。systemd 的 `EnvironmentFile` 需 `chmod 600`。
 ## agent 查容器状态：deploy-helper 加只读 `/status`，容器内走 `deploy/deploy_ctl.py status`
 第一版 helper 只有发布接口，所以问「查容器状态」时 agent 仍只能答“没有 docker”。补法：helper 新增 `GET /status`（同一令牌），固定执行只读 `docker ps -a`，只返回 `comic-*` 的 name/image/status/ports；容器内 `python3 deploy/deploy_ctl.py status` 读 `TB_DEPLOY_URL` / `TB_DEPLOY_TOKEN` 直连它。`worker.ENV_HINT` 追加到每个任务提示词末尾告诉 agent 怎么用。发布仍只能由人回复「发布 web」/「应用并发布」触发，agent 拿不到 `/release` 入口。
+## 对外消息统一走 messages.py（标签头 + 正文 + 下一步）
+以前各处 `f-string` 拼文案：格式不一、英文枚举外漏（answered / succeeded）、「应用」既 reply 又 push 造成同一动作两条 QQ。现在全部由 `messages.render(kind, **fields)` / `messages.status(task, deploy_text)` 生成：标题 `【类型·状态】#任务号 [· commit/job/耗时]`，正文固定字段且整条 ≤ `PUSH_MAX_CHARS`（800，答案留头、日志留尾，截断提示「进度 ID」看全文），末行固定「下一步：…」。**下一步里的可复制命令不带 `#`**（RE_TASK_ID 只认 8 位任务号开头；标题里才用 `#`）。同步命令（应用/发布/进度/丢弃）的回执只走 `/command` 的 reply，不另推 QQ（`worker.apply_task(..., announce=False)`）；异步事件（待审、查询结果、任务失败、发布结果/超时）才 `notify.push_text`。单测见 `taskbridge-service/tests/test_messages.py`。

@@ -15,7 +15,7 @@ import time
 import traceback
 from pathlib import Path
 
-from . import agent, config, deploy_client, notify, workspace
+from . import agent, config, deploy_client, messages, notify, workspace
 from .store import TaskStore
 
 _QUEUE: "queue.Queue[str]" = queue.Queue()
@@ -121,7 +121,7 @@ def _run_one(store: TaskStore, task_id: str) -> None:
                 diff_text="",
                 error="",
             )
-            notify.push_text(f"{task_id} 回答：\n{answer[:1500]}")
+            notify.push_text(messages.render("answered", task_id=task_id, answer=answer))
             return
         store.update(
             task_id,
@@ -137,15 +137,15 @@ def _run_one(store: TaskStore, task_id: str) -> None:
     except workspace.BridgeError as exc:
         _cleanup_failed(branch, original, baseline)
         store.update(task_id, status="failed", error=str(exc))
-        notify.push_text(f"{task_id} 失败：{exc}")
+        notify.push_text(messages.render("failed", task_id=task_id, error=str(exc)))
     except agent.AgentError as exc:
         _cleanup_failed(branch, original, baseline)
         store.update(task_id, status="failed", error=str(exc))
-        notify.push_text(f"{task_id} 失败：{exc}")
+        notify.push_text(messages.render("failed", task_id=task_id, error=str(exc)))
     except Exception as exc:  # noqa: BLE001 —— 任何意外都要落成 failed，不能卡在 running
         _cleanup_failed(branch, original, baseline)
         store.update(task_id, status="failed", error=f"{type(exc).__name__}: {exc}")
-        notify.push_text(f"{task_id} 失败：{type(exc).__name__}: {exc}")
+        notify.push_text(messages.render("failed", task_id=task_id, error=f"{type(exc).__name__}: {exc}"))
 
 
 def _notify_review(store: TaskStore, task_id: str) -> None:
@@ -153,15 +153,10 @@ def _notify_review(store: TaskStore, task_id: str) -> None:
     task = store.get(task_id)
     if not task:
         return
-    files = "\n".join(f"· {f}" for f in task["files"]) or "· （无）"
-    answer = (task.get("answer") or "").strip()
-    text = (
-        f"{task_id} 改完了，等你确认：\n{files}\n"
-        f"改动量：{task['diff_stat'] or ''}\n"
-        + (f"\n答复：\n{answer[:1000]}\n" if answer else "")
-        + f"回复「应用 {task_id}」提交，「丢弃 {task_id}」放弃。"
-    )
-    notify.push_text(text)
+    notify.push_text(messages.render(
+        "review", task_id=task_id, files=task.get("files") or [],
+        diff_stat=task.get("diff_stat") or "", answer=task.get("answer") or "",
+    ))
 
 
 
@@ -208,11 +203,14 @@ def _run_ask(store: TaskStore, task: dict) -> None:
         Path(workspace.config.REPO_ROOT / _INTERNAL).unlink(missing_ok=True)
 
         store.update(task_id, status="answered", answer=answer, files=[], error="")
-        notify.push_text(f"{task_id} 回答：\n{answer[:1500]}")
+        notify.push_text(messages.render("answered", task_id=task_id, answer=answer))
     except Exception as exc:  # noqa: BLE001
         workspace.abort_branch([], original)
         store.update(task_id, status="failed", error=f"{type(exc).__name__}: {exc}")
-        notify.push_text(f"{task_id} 查询失败：{exc}")
+        notify.push_text(messages.render(
+            "failed", task_id=task_id, error=f"{type(exc).__name__}: {exc}",
+            hint="重新提问即可；回复「进度 " + task_id + "」看日志",
+        ))
 
 
 def _cleanup_failed(branch: str, original: str, baseline: set[str]) -> None:
@@ -230,7 +228,8 @@ def _cleanup_failed(branch: str, original: str, baseline: set[str]) -> None:
         traceback.print_exc()
 
 
-def apply_task(store: TaskStore, task_id: str, commit_message: str, deploy: str | None = None) -> dict:
+def apply_task(store: TaskStore, task_id: str, commit_message: str, deploy: str | None = None,
+               announce: bool = True) -> dict:
     """确认后落地：分支提交 → main 快进 → 删分支 → 推远端。
 
     推送失败不回滚本地提交，只把错误回报到 QQ（人工补一次 push 即可）。
@@ -261,28 +260,31 @@ def apply_task(store: TaskStore, task_id: str, commit_message: str, deploy: str 
         push_ok=1 if pushed else 0,
         push_error="" if pushed else push_msg,
     )
-    if pushed:
-        notify.push_text(f"{task_id} 已提交并推送（commit {commit}）：{commit_message}")
-    else:
-        notify.push_text(
-            f"{task_id} 已提交到本地（commit {commit}），但推送远端失败：\n"
-            f"{push_msg}\n\n"
-            f"本地提交还在，处理方式：登录服务器 `cd {workspace.config.REPO_ROOT} && git push`；"
-            f"若远端有新提交，先 `git pull --rebase` 再推。"
-        )
-    if deploy:
-        target = deploy.strip().lower()
+    target = (deploy or "").strip().lower()
+    if target:
         if not pushed:
             # 远端没推上去就不发布，避免线上部署的不是最新提交
             store.update(task_id, deploy_target=target, deploy_status="skipped")
-            notify.push_text(f"{task_id} 推送失败，未发起发布 {target}；处理完推送后再回复「发布 {target}」。")
         else:
             try:
-                start_deploy(store, task_id, target)
+                start_deploy(store, task_id, target, announce=False)
             except Exception as exc:  # noqa: BLE001
                 store.update(task_id, deploy_target=target, deploy_status="failed", deploy_log=str(exc)[:1000])
-                notify.push_text(f"{task_id} 发布 {target} 发起失败：{exc}")
-    return store.get(task_id)  # type: ignore[return-value]
+    task = store.get(task_id) or {}
+    # announce=False：由同步命令（/command 的 reply）当回执，不再额外推 QQ，避免同一动作两条消息
+    if announce:
+        if pushed:
+            notify.push_text(messages.render(
+                "applied", task_id=task_id, commit=commit, message=commit_message,
+                deploy=target, deploy_state=task.get("deploy_status") or "",
+                deploy_job=task.get("deploy_job_id") or "", deploy_log=task.get("deploy_log") or "",
+            ))
+        else:
+            notify.push_text(messages.render(
+                "unpushed", task_id=task_id, commit=commit, message=commit_message,
+                push_msg=push_msg, deploy=target,
+            ))
+    return task  # type: ignore[return-value]
 
 
 # ---------------- 发布（宿主机 deploy-helper）----------------
@@ -312,15 +314,16 @@ def start_deploy(store: TaskStore, task_id: str, target: str, announce: bool = T
     try:
         r = deploy_client.release(target)
     except deploy_client.DeployBusy as exc:
-        return _mark("busy", str(exc),
-                     f"{task_id} 发布 {target} 未开始：已有发布在进行中（{exc.job_id}），稍后再回复「发布 {target}」。")
+        return _mark("busy", str(exc), messages.render(
+            "deploy_busy", task_id=task_id, target=target, job=exc.job_id))
     except deploy_client.DeployError as exc:
-        return _mark("failed", str(exc), f"{task_id} 发布 {target} 失败：{exc}")
+        return _mark("failed", str(exc), messages.render(
+            "deploy_start_failed", task_id=task_id, target=target, error=str(exc)))
 
     job_id = str(r.get("job_id", ""))
     store.update(task_id, deploy_target=target, deploy_status="running", deploy_job_id=job_id, deploy_log="")
     if announce:
-        notify.push_text(f"{task_id} 已开始发布 {target}（job {job_id}），完成后通知你。")
+        notify.push_text(messages.render("deploy_running", task_id=task_id, target=target, job=job_id))
     threading.Thread(target=_watch_deploy, args=(store, task_id, job_id, target), daemon=True).start()
     return store.get(task_id) or {}
 
@@ -343,15 +346,22 @@ def _watch_deploy(store: TaskStore, task_id: str, job_id: str, target: str) -> N
         if task.get("status") == "deploying":
             upd["status"] = "deployed" if st == "succeeded" else "deploy_failed"
         store.update(task_id, **upd)
+        duration = None
+        try:
+            duration = float(info.get("finished_at")) - float(info.get("started_at"))
+        except (TypeError, ValueError):
+            duration = None
         if st == "succeeded":
             note = str(info.get("note") or "").strip()
-            notify.push_text(f"{task_id} 发布 {target} 成功 ✅（job {job_id}）。" + (f"\n{note}" if note else ""))
+            notify.push_text(messages.render(
+                "deploy_ok", task_id=task_id, target=target, job=job_id, duration=duration, note=note))
         else:
-            notify.push_text(
-                f"{task_id} 发布 {target} 失败（job {job_id}，退出码 {info.get('exit_code')}）。日志尾部：\n{tail[-700:]}"
-            )
+            notify.push_text(messages.render(
+                "deploy_fail", task_id=task_id, target=target, job=job_id,
+                exit_code=info.get("exit_code"), tail=tail,
+            ))
         return
-    notify.push_text(f"{task_id} 发布 {target} 仍在进行（job {job_id}），回复「进度 {task_id}」查看。")
+    notify.push_text(messages.render("deploy_timeout", task_id=task_id, target=target, job=job_id))
 
 
 def discard_task(store: TaskStore, task_id: str) -> dict:
