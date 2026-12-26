@@ -178,6 +178,9 @@ services:
       - TB_QQ_OPENIDS=${TB_QQ_OPENIDS:-}
       # opencode 的库不跨平台：容器用独立目录（下面挂命名卷），别和宿主的 ocdata 混用
       - TB_XDG_ROOT=/root/ocdata
+      # 宿主机发布助手（deploy/deploy_helper.py）：只开白名目标 web / front
+      - TB_DEPLOY_URL=${TB_DEPLOY_URL:-http://host.docker.internal:8899}
+      - TB_DEPLOY_TOKEN=${TB_DEPLOY_TOKEN:-}
     volumes:
       - ../:/repo
       # apply 后要 git push；远端是 SSH 时容器里得有客户端和私钥。
@@ -187,6 +190,9 @@ services:
     # 同上：Dify 走内网服务名，服务器上绑 127.0.0.1 即可
     ports: ["${TB_BIND:-0.0.0.0}:${TB_HOST_PORT:-8020}:8020"]
     networks: [backend]
+    # 让容器能用 host.docker.internal 访问宿主机上的 deploy-helper（绑在 docker 网桥网关上）
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
 
   # ---------------- 网页端入口（comic-web 产物 + 自带 nginx）----------------

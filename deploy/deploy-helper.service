@@ -1,0 +1,15 @@
+[Unit]
+Description=comic deploy-helper (host-side release whitelist for TaskBridge)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/root/comic
+EnvironmentFile=/root/comic/deploy/deploy-helper.env
+ExecStart=/usr/bin/python3 /root/comic/deploy/deploy_helper.py
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
